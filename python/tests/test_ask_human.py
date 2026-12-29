@@ -90,16 +90,34 @@ async def test_only_a_yes_runs_the_refund(
     assert len(pushary.decisions) == 1
 
 
-@pytest.mark.parametrize("callback_url", [CALLBACK_URL, None], ids=["callback", "timer"])
+@pytest.mark.parametrize(("callback_url", "most_events"), [(CALLBACK_URL, 250), (None, 600)], ids=["callback", "timer"])
 async def test_silence_expires_and_keeps_the_history_small(
-    environment: WorkflowEnvironment, pushary: FakePushary, callback_url: str | None
+    environment: WorkflowEnvironment, pushary: FakePushary, callback_url: str | None, most_events: int
 ) -> None:
     async with worker(environment, pushary, callback_url) as start:
         run = await start(AskWorkflow.run, 2 * 60 * 60, {})
         decision = await first_decision(pushary)
         assert await run.result() == HumanAnswer(decision["decisionId"], "expired", approved=False, answer=None)
         assert decision["status"] == "cancelled"
-        assert len((await run.fetch_history()).events) < 250
+        assert len((await run.fetch_history()).events) < most_events
+
+
+async def test_without_a_callback_checks_stay_30_seconds_apart_for_15_minutes_and_then_spread_out(
+    environment: WorkflowEnvironment, pushary: FakePushary
+) -> None:
+    async with worker(environment, pushary, None) as start:
+        run = await start(AskWorkflow.run, 2 * 60 * 60, {})
+        await run.result()
+        history = await run.fetch_history()
+    pauses = [
+        event.timer_started_event_attributes.start_to_fire_timeout.seconds
+        for event in history.events
+        if event.HasField("timer_started_event_attributes")
+    ]
+    assert pauses[:4] == [5, 10, 20, 30]
+    first_longer = next(index for index, pause in enumerate(pauses) if pause > 30)
+    assert 14 * 60 <= sum(pauses[:first_longer]) <= 16 * 60
+    assert pauses[first_longer : first_longer + 5] == [60, 120, 240, 480, 900]
 
 
 @pytest.mark.parametrize("callback_url", [CALLBACK_URL, None], ids=["callback", "timer"])

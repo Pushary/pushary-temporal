@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pushary-temporal"
-version = "0.1.0"
+version = "0.1.1"
 description = "Phone approvals for Temporal Workflows. Your Workflow asks, your user taps Approve or Deny. Miss the push and Pushary can call them."
 readme = "README.md"
 requires-python = ">=3.11"

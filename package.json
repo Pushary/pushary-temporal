@@ -1,6 +1,6 @@
 {
   "name": "@pushary/temporal",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Phone approvals for Temporal Workflows. Your Workflow asks, your user taps Approve or Deny. Miss the push and Pushary can call them.",
   "author": "Pushary <business@pushary.com>",
   "homepage": "https://pushary.com/docs/agents/adapters#temporal",

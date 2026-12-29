@@ -23,8 +23,25 @@ export type { HumanAnswer, HumanAnswerStatus, HumanQuestion } from './protocol'
 const SECOND = 1_000
 const MINUTE = 60 * SECOND
 
-const CHECKS_WITH_CALLBACK = { first: 5 * MINUTE, longest: 60 * MINUTE }
-const CHECKS_WITHOUT_CALLBACK = { first: 5 * SECOND, longest: 15 * MINUTE }
+interface CheckSchedule {
+  readonly first: number
+  readonly longest: number
+  readonly longestEarly: number
+  readonly earlyFor: number
+}
+
+const CHECKS_WITH_CALLBACK: CheckSchedule = {
+  first: 5 * MINUTE,
+  longest: 60 * MINUTE,
+  longestEarly: 60 * MINUTE,
+  earlyFor: 0,
+}
+const CHECKS_WITHOUT_CALLBACK: CheckSchedule = {
+  first: 5 * SECOND,
+  longest: 15 * MINUTE,
+  longestEarly: 30 * SECOND,
+  earlyFor: 15 * MINUTE,
+}
 const RECHECK_AFTER_FAILURE = 5 * SECOND
 
 const ABOUT_TEN_MINUTES_OF_ATTEMPTS = { maximumAttempts: 12 }
@@ -41,6 +58,9 @@ const { pusharyRead } = proxyActivities<PusharyActivities>({
   startToCloseTimeout: '30 seconds',
   retry: { maximumAttempts: 4 },
 })
+
+const pauseAfter = (pause: number, waited: number, checks: CheckSchedule): number =>
+  Math.min(pause * 2, waited < checks.earlyFor ? checks.longestEarly : checks.longest)
 
 const isSettled = (decision: ObservedDecision | null): decision is HumanAnswer =>
   decision !== null && decision.status !== 'pending'
@@ -105,7 +125,8 @@ export const askHuman = async (question: HumanQuestion): Promise<HumanAnswer> =>
     shouldCheck = true
   })
 
-  const deadline = Date.now() + timeoutSeconds * SECOND
+  const openedAt = Date.now()
+  const deadline = openedAt + timeoutSeconds * SECOND
   const checks = hasCallback ? CHECKS_WITH_CALLBACK : CHECKS_WITHOUT_CALLBACK
   try {
     let pause = checks.first
@@ -116,7 +137,7 @@ export const askHuman = async (question: HumanQuestion): Promise<HumanAnswer> =>
       const decision = await readUnlessUnavailable(decisionId)
       if (isSettled(decision)) return decision
       const isUnavailable = decision === null
-      pause = isUnavailable && !wasUnavailable ? RECHECK_AFTER_FAILURE : Math.min(pause * 2, checks.longest)
+      pause = isUnavailable && !wasUnavailable ? RECHECK_AFTER_FAILURE : pauseAfter(pause, Date.now() - openedAt, checks)
       wasUnavailable = isUnavailable
     }
     return await closeAtDeadline(decisionId)

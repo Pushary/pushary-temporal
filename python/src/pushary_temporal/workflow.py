@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Unpack
 
@@ -30,8 +31,22 @@ from ._protocol import (
 __all__ = ["HumanAnswer", "HumanAnswerStatus", "QuestionDetails", "ask_human"]
 
 _MINUTE = 60.0
-_CHECKS_WITH_CALLBACK = (5 * _MINUTE, 60 * _MINUTE)
-_CHECKS_WITHOUT_CALLBACK = (5.0, 15 * _MINUTE)
+
+
+@dataclass(frozen=True)
+class _CheckSchedule:
+    first: float
+    longest: float
+    longest_early: float
+    early_for: float
+
+
+_CHECKS_WITH_CALLBACK = _CheckSchedule(
+    first=5 * _MINUTE, longest=60 * _MINUTE, longest_early=60 * _MINUTE, early_for=0.0
+)
+_CHECKS_WITHOUT_CALLBACK = _CheckSchedule(
+    first=5.0, longest=15 * _MINUTE, longest_early=30.0, early_for=15 * _MINUTE
+)
 
 _ATTEMPT_LIMIT = timedelta(seconds=30)
 _CLOSE_ATTEMPT_LIMIT = timedelta(seconds=100)
@@ -112,6 +127,10 @@ async def _pause_until(is_awake: Callable[[], bool], seconds: float) -> None:
         raise asyncio.CancelledError
 
 
+def _pause_after(pause: float, waited: float, checks: _CheckSchedule) -> float:
+    return min(pause * 2, checks.longest_early if waited < checks.early_for else checks.longest)
+
+
 def _settled(decision: ObservedDecision | None) -> HumanAnswer | None:
     if decision is None or decision.status == "pending":
         return None
@@ -140,8 +159,10 @@ async def _wait_for_answer(opened: OpenedDecision, timeout_seconds: int) -> Huma
 
     workflow.set_signal_handler(decision_signal_name(opened.decision_id), wake)
 
-    deadline = workflow.time() + timeout_seconds
-    pause, longest_pause = _CHECKS_WITH_CALLBACK if opened.has_callback else _CHECKS_WITHOUT_CALLBACK
+    opened_at = workflow.time()
+    deadline = opened_at + timeout_seconds
+    checks = _CHECKS_WITH_CALLBACK if opened.has_callback else _CHECKS_WITHOUT_CALLBACK
+    pause = checks.first
     was_unavailable = False
     while (remaining := deadline - workflow.time()) > 0:
         await _pause_until(lambda: should_check, min(pause, remaining))
@@ -150,7 +171,11 @@ async def _wait_for_answer(opened: OpenedDecision, timeout_seconds: int) -> Huma
         if answer := _settled(decision):
             return answer
         is_unavailable = decision is None
-        pause = _RECHECK_AFTER_FAILURE if is_unavailable and not was_unavailable else min(pause * 2, longest_pause)
+        pause = (
+            _RECHECK_AFTER_FAILURE
+            if is_unavailable and not was_unavailable
+            else _pause_after(pause, workflow.time() - opened_at, checks)
+        )
         was_unavailable = is_unavailable
 
     closed = await _close(opened.decision_id)

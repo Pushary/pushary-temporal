@@ -43,14 +43,22 @@ beforeEach(() => {
   activities.refunds.length = 0
 })
 
-const withWorker = async <T>(callbackUrl: string | undefined, use: (taskQueue: string) => Promise<T>, Plugin = PusharyPlugin) => {
+const REPLAY_EVERY_STEP = 0
+const KEEP_IN_MEMORY = 10
+
+const withWorker = async <T>(
+  callbackUrl: string | undefined,
+  use: (taskQueue: string) => Promise<T>,
+  Plugin = PusharyPlugin,
+  maxCachedWorkflows = REPLAY_EVERY_STEP,
+) => {
   const taskQueue = randomUUID()
   const worker = await Worker.create({
     connection: environment.nativeConnection,
     taskQueue,
     workflowBundle,
     activities,
-    maxCachedWorkflows: 0,
+    maxCachedWorkflows,
     plugins: [new Plugin({ apiKey: 'pk_test.sk_test', baseUrl: pushary.baseUrl, callbackUrl })],
   })
   return worker.runUntil(use(taskQueue))
@@ -62,9 +70,9 @@ const startRefund = (taskQueue: string) =>
 const firstDecision = () => until(() => [...pushary.decisions.values()][0])
 
 describe.each([
-  ['with a callback route', 'https://app.example.com/pushary?tenant=acme'],
-  ['without a callback route', undefined],
-])('%s', (_name, callbackUrl) => {
+  ['with a callback route', 'https://app.example.com/pushary?tenant=acme', 250],
+  ['without a callback route', undefined, 600],
+])('%s', (_name, callbackUrl, mostEvents) => {
   const deliver = async (decision: Awaited<ReturnType<typeof firstDecision>>, answer: string) => {
     pushary.answer(decision, answer)
     if (callbackUrl) expect((await callback(signedCallback(decision, answer))).status).toBe(200)
@@ -97,8 +105,8 @@ describe.each([
       })
       expect(await run.result()).toMatchObject({ status: 'expired', approved: false, answer: null })
       expect((await firstDecision()).status).toBe('cancelled')
-      expect((await run.fetchHistory()).events!.length).toBeLessThan(250)
-    }))
+      expect((await run.fetchHistory()).events!.length).toBeLessThan(mostEvents)
+    }, PusharyPlugin, KEEP_IN_MEMORY))
 
   test('cancelling the Workflow withdraws the question', () =>
     withWorker(callbackUrl, async (taskQueue) => {
@@ -109,6 +117,28 @@ describe.each([
       expect(decision.status).toBe('cancelled')
     }))
 })
+
+const timerSeconds = async (run: { fetchHistory: () => Promise<{ events?: { timerStartedEventAttributes?: { startToFireTimeout?: { seconds?: unknown } | null } | null }[] | null }> }) =>
+  (await run.fetchHistory()).events!.flatMap(({ timerStartedEventAttributes: timer }) =>
+    timer ? [Number(timer.startToFireTimeout!.seconds)] : [],
+  )
+
+test('without a callback, checks stay 30 seconds apart for 15 minutes and then spread out', () =>
+  withWorker(undefined, async (taskQueue) => {
+    const run = await environment.client.workflow.start(askWorkflow, {
+      taskQueue,
+      workflowId: randomUUID(),
+      args: [{ externalId: 'customer-1', question: 'Approve?', timeoutSeconds: 2 * 60 * 60 }],
+    })
+    await run.result()
+    const pauses = await timerSeconds(run)
+    expect(pauses.slice(0, 4)).toEqual([5, 10, 20, 30])
+    const firstLonger = pauses.findIndex((pause) => pause > 30)
+    const early = pauses.slice(0, firstLonger).reduce((total, pause) => total + pause, 0)
+    expect(early).toBeGreaterThanOrEqual(14 * 60)
+    expect(early).toBeLessThanOrEqual(16 * 60)
+    expect(pauses.slice(firstLonger, firstLonger + 5)).toEqual([60, 120, 240, 480, 900])
+  }, PusharyPlugin, KEEP_IN_MEMORY))
 
 const CALLBACK_URL = 'https://app.example.com/pushary'
 

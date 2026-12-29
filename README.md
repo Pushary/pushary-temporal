@@ -79,7 +79,7 @@ Show `universalLink` to the signed-in user as a button or QR code.
 
 ## Resume at once with a callback
 
-Without a callback, the Workflow looks for the answer on a timer: after 5 seconds, then at growing gaps of up to 15 minutes. That needs no public address, so it works on your machine.
+Without a callback, the Workflow looks for the answer on a timer: after 5 seconds, then at least every 30 seconds for the first 15 minutes, then at growing gaps of up to 15 minutes. That needs no public address, so it works on your machine. Each waiting question makes two requests a minute for its first 15 minutes, and they count toward your plan's request limit. Use a callback when many people are asked at once.
 
 To resume as soon as the person answers, give the plugin the public address of a route:
 

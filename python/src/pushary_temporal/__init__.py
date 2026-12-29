@@ -12,7 +12,7 @@ from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner
 from ._activities import PusharyActivities
 from ._callback import deliver_callback
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __all__ = ["PusharyPlugin", "connect", "deliver_callback"]
 
 _kernel = AdapterKernel("PusharyPlugin")

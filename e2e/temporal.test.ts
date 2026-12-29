@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { WorkflowFailedError } from '@temporalio/client'
@@ -15,6 +16,8 @@ import {
   refundWorkflow,
   twoApproversWorkflow,
 } from './workflows'
+
+const commonJs = createRequire(import.meta.url)('@pushary/temporal') as typeof import('@pushary/temporal')
 
 let environment: TestWorkflowEnvironment
 let workflowBundle: WorkflowBundleWithSourceMap
@@ -40,7 +43,7 @@ beforeEach(() => {
   activities.refunds.length = 0
 })
 
-const withWorker = async <T>(callbackUrl: string | undefined, use: (taskQueue: string) => Promise<T>) => {
+const withWorker = async <T>(callbackUrl: string | undefined, use: (taskQueue: string) => Promise<T>, Plugin = PusharyPlugin) => {
   const taskQueue = randomUUID()
   const worker = await Worker.create({
     connection: environment.nativeConnection,
@@ -48,7 +51,7 @@ const withWorker = async <T>(callbackUrl: string | undefined, use: (taskQueue: s
     workflowBundle,
     activities,
     maxCachedWorkflows: 0,
-    plugins: [new PusharyPlugin({ apiKey: 'pk_test.sk_test', baseUrl: pushary.baseUrl, callbackUrl })],
+    plugins: [new Plugin({ apiKey: 'pk_test.sk_test', baseUrl: pushary.baseUrl, callbackUrl })],
   })
   return worker.runUntil(use(taskQueue))
 }
@@ -184,13 +187,16 @@ test('a retried ask never opens a second question', () => {
   })
 })
 
-test('a refused request fails the Workflow without retrying', () => {
-  pushary.faults.create = [402]
+test.each([
+  ['an ES module', PusharyPlugin, 402],
+  ['CommonJS', commonJs.PusharyPlugin, 401],
+])('a refused request fails the Workflow without retrying, as %s', (_name, Plugin, status) => {
+  pushary.faults.create = [status]
   return withWorker(CALLBACK_URL, async (taskQueue) => {
     await expect((await startRefund(taskQueue)).result()).rejects.toThrow(WorkflowFailedError)
     expect(pushary.counts.creates).toBe(1)
     expect(activities.refunds).toEqual([])
-  })
+  }, Plugin)
 })
 
 test('a failed check does not end the wait', () => {

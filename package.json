@@ -1,0 +1,98 @@
+{
+  "name": "@pushary/temporal",
+  "version": "0.1.0",
+  "description": "Phone approvals for Temporal Workflows. Your Workflow asks, your user taps Approve or Deny. Miss the push and Pushary can call them.",
+  "author": "Pushary <business@pushary.com>",
+  "homepage": "https://pushary.com/docs/agents/adapters#temporal",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pushary/pushary-temporal.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Pushary/pushary-temporal/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./workflow": {
+      "import": {
+        "types": "./dist/workflow.d.ts",
+        "default": "./dist/workflow.js"
+      },
+      "require": {
+        "types": "./dist/workflow.d.cts",
+        "default": "./dist/workflow.cjs"
+      }
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "workflow": [
+        "./dist/workflow.d.cts"
+      ]
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.3"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "cd e2e && npm install --no-audit --no-fund && npm run package && npm run typecheck && npm test",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm run build && npm run typecheck"
+  },
+  "dependencies": {
+    "@pushary/server": "^2.19.0",
+    "@temporalio/plugin": "^1.28.0"
+  },
+  "peerDependencies": {
+    "@temporalio/activity": "^1.28.0",
+    "@temporalio/client": "^1.28.0",
+    "@temporalio/common": "^1.28.0",
+    "@temporalio/workflow": "^1.28.0"
+  },
+  "devDependencies": {
+    "@temporalio/activity": "^1.28.0",
+    "@temporalio/client": "^1.28.0",
+    "@temporalio/common": "^1.28.0",
+    "@temporalio/workflow": "^1.28.0",
+    "@types/node": "^20.0.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "pushary",
+    "temporal",
+    "temporal-plugin",
+    "durable-execution",
+    "human-in-the-loop",
+    "approval",
+    "agent",
+    "ai-agents",
+    "workflow",
+    "phone-call"
+  ]
+}
